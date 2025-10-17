@@ -26,13 +26,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.airbnb.lottie.compose.*
-import com.example.notetify.data.Note
-import com.example.notetify.data.NoteDatabase
-import com.example.notetify.repository.NoteRepository
+import com.example.notetify.data.model.Note
+import dagger.hilt.android.AndroidEntryPoint
 import com.example.notetify.ui.theme.NotetifyTheme
 import com.example.notetify.viewmodel.NoteViewModel
 import kotlinx.coroutines.delay
 
+@AndroidEntryPoint
 class NoteActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,9 +44,7 @@ class NoteActivity : ComponentActivity() {
 
         setContent {
             NotetifyTheme {
-                val database = NoteDatabase.getDatabase(this)
-                val repository = NoteRepository(database.noteDao())
-                val viewModel: NoteViewModel = viewModel { NoteViewModel(repository) }
+                val viewModel: NoteViewModel = viewModel()
                 
                 NoteEditScreen(
                     initialText = sharedText,

@@ -5,212 +5,299 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import com.example.notetify.data.repository.SettingsRepository
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.view.ContextThemeWrapper
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
+import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import android.widget.Toast
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationCompat
-import com.example.notetify.ui.theme.NotetifyTheme
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import com.example.notetify.data.repository.NoteRepository
+import com.example.notetify.data.model.Note
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import android.annotation.SuppressLint
+import android.view.MotionEvent
 
+@AndroidEntryPoint
 class OverlayService : Service() {
+
+    @Inject lateinit var noteRepository: NoteRepository
+    @Inject lateinit var settingsRepository: SettingsRepository
+    
+    private lateinit var clipboardManager: ClipboardManager
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        CoroutineScope(Dispatchers.IO).launch {
+            if (isAutoSaveEnabled()) {
+                captureClipboardAndSave()
+            }
+        }
+    }
 
     private lateinit var windowManager: WindowManager
     private var overlayView: View? = null
-    private var isOverlayVisible = false
 
-    companion object {
-        private const val NOTIFICATION_ID = 1
-        private const val CHANNEL_ID = "overlay_service_channel"
-    }
-
-    override fun onCreate() {
-        super.onCreate()
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        createNotificationChannel()
-    }
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        startForeground(NOTIFICATION_ID, createNotification())
-        
-        if (!isOverlayVisible) {
-            showOverlay()
-        }
-        
-        return START_STICKY
-    }
+    private val channelId = "overlay_channel"
+    private val notificationId = 1001
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Overlay Service",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Shows overlay button for quick note capture"
-                setShowBadge(false)
-            }
-            
-            val notificationManager = getSystemService(NotificationManager::class.java)
-            notificationManager.createNotificationChannel(channel)
-        }
-    }
-
-    private fun createNotification(): Notification {
-        val intent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this, 0, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Notetify Overlay Active")
-            .setContentText("Tap the floating button to save copied text")
-            .setSmallIcon(android.R.drawable.ic_menu_edit)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
-    }
-
-    private fun showOverlay() {
-        if (isOverlayVisible) return
-
-        // Use a plain ImageView for maximum compatibility
-        val imageView = android.widget.ImageView(this).apply {
-            setImageResource(android.R.drawable.ic_input_add)
-            setBackgroundResource(android.R.drawable.btn_default)
-            setPadding(16, 16, 16, 16)
-            setOnClickListener { handleOverlayClick() }
-        }
-        overlayView = imageView
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         
-        val layoutParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 100
-        }
-
-        // Make the overlay draggable
-        overlayView?.setOnTouchListener(object : View.OnTouchListener {
-            private var initialX = 0
-            private var initialY = 0
-            private var initialTouchX = 0f
-            private var initialTouchY = 0f
-            private var isDragging = false
-
-            override fun onTouch(v: View?, event: MotionEvent?): Boolean {
-                when (event?.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        initialX = layoutParams.x
-                        initialY = layoutParams.y
-                        initialTouchX = event.rawX
-                        initialTouchY = event.rawY
-                        isDragging = false
-                        return true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val deltaX = event.rawX - initialTouchX
-                        val deltaY = event.rawY - initialTouchY
-                        
-                        if (Math.abs(deltaX) > 10 || Math.abs(deltaY) > 10) {
-                            isDragging = true
-                            layoutParams.x = initialX + deltaX.toInt()
-                            layoutParams.y = initialY + deltaY.toInt()
-                            windowManager.updateViewLayout(overlayView, layoutParams)
-                        }
-                        return true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        if (!isDragging) {
-                            handleOverlayClick()
-                        }
-                        return true
-                    }
+        createNotificationChannel()
+        startForeground(notificationId, buildForegroundNotification())
+        tryAddOverlay()
+        
+        setupClipboardListener()
+    }
+    
+    private fun setupClipboardListener() {
+        CoroutineScope(Dispatchers.IO).launch {
+            if (isAutoSaveEnabled()) {
+                withContext(Dispatchers.Main) {
+                    clipboardManager.addPrimaryClipChangedListener(clipboardListener)
                 }
-                return false
             }
-        })
-
-        try {
-            windowManager.addView(overlayView, layoutParams)
-            isOverlayVisible = true
-        } catch (e: SecurityException) {
-            Toast.makeText(this, "Overlay permission denied. Please enable it in system settings.", Toast.LENGTH_LONG).show()
-            stopSelf()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Failed to show overlay: ${e.message}", Toast.LENGTH_LONG).show()
-            stopSelf()
-        }
-    }
-
-    @Composable
-    private fun FloatingOverlayButton(onClick: () -> Unit) {
-        Box(
-            modifier = Modifier
-                .size(56.dp)
-                .shadow(8.dp, CircleShape)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .clickable { onClick() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = "Add Note",
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(24.dp)
-            )
-        }
-    }
-
-    private fun handleOverlayClick() {
-        // Launch QuickNoteActivity for user input
-        val intent = Intent(this, QuickNoteActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        startActivity(intent)
-    }
-
-    private fun hideOverlay() {
-        if (isOverlayVisible && overlayView != null) {
-            windowManager.removeView(overlayView)
-            overlayView = null
-            isOverlayVisible = false
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        hideOverlay()
+        overlayView?.let { windowManager.removeView(it) }
+        overlayView = null
+        clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+    }
+
+    private fun tryAddOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Overlay permission required", Toast.LENGTH_SHORT).show()
+            stopSelf()
+            return
+        }
+
+        if (overlayView != null) return
+
+        val inflater = (getSystemService(LAYOUT_INFLATER_SERVICE) as LayoutInflater)
+            .cloneInContext(ContextThemeWrapper(this, R.style.Theme_Notetify_Overlay))
+        overlayView = inflater.inflate(R.layout.overlay_layout, null)
+
+        val layoutFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            layoutFlag,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 100
+            y = 200
+            width = WindowManager.LayoutParams.WRAP_CONTENT
+            height = WindowManager.LayoutParams.WRAP_CONTENT
+        }
+
+        windowManager.addView(overlayView, params)
+
+            overlayView?.findViewById<ImageView>(R.id.btn_make_note)?.setOnClickListener {
+                CoroutineScope(Dispatchers.IO).launch {
+                    captureClipboardAndSave()
+                }
+            }
+
+            // Autosave toggle logic
+            val autosaveSwitch = overlayView?.findViewById<android.widget.Switch>(R.id.switch_autosave)
+            // Observe autosave changes and update switch
+            var lastSwitchState: Boolean? = null
+            autosaveSwitch?.isEnabled = true
+            autosaveSwitch?.isClickable = true
+            autosaveSwitch?.setOnCheckedChangeListener { _, isChecked ->
+                if (lastSwitchState == isChecked) return@setOnCheckedChangeListener
+                CoroutineScope(Dispatchers.IO).launch {
+                    settingsRepository.setAutoSaveEnabled(isChecked)
+                    withContext(Dispatchers.Main) {
+                        updateClipboardListener()
+                    }
+                }
+            }
+            CoroutineScope(Dispatchers.Main).launch {
+                settingsRepository.autoSaveEnabled.collect { enabled ->
+                    if (lastSwitchState != enabled) {
+                        autosaveSwitch?.isChecked = enabled
+                        lastSwitchState = enabled
+                    }
+                }
+            }
+
+            overlayView?.setOnTouchListener(DraggableTouchListener(params, windowManager))
+    }
+
+    private suspend fun captureClipboardAndSave() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val clip: ClipData? = clipboard.primaryClip
+        val copiedText = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(this).toString().trim()
+        } else ""
+
+        if (copiedText.isBlank()) {
+            withContext(Dispatchers.Main) {
+                Toast.makeText(this@OverlayService, "Clipboard empty", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val note = Note(
+            title = copiedText.take(80),
+            content = copiedText,
+            createdAt = now,
+            updatedAt = now
+        )
+        val id = noteRepository.insertNote(note)
+        withContext(Dispatchers.Main) {
+            // Open note activity immediately after saving
+            val intent = Intent(this@OverlayService, NoteActivity::class.java).apply {
+                putExtra("note_id", id)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) // Required for starting activity from service
+            }
+            startActivity(intent)
+            showQuickConfirmation(id)
+        }
+    }
+
+    private fun showQuickConfirmation(noteId: Long) {
+        Toast.makeText(this, "Note saved", Toast.LENGTH_SHORT).show()
+        // Optional: tap notification opens NoteActivity for edit
+        val intent = Intent(this, NoteActivity::class.java).apply {
+            putExtra("note_id", noteId)
+        }
+        val pi = PendingIntent.getActivity(
+            this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutableFlag()
+        )
+        val n = NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_note)
+            .setContentTitle("Saved to Notetify")
+            .setContentText("Tap to edit your note")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n)
+    }
+
+    private fun buildForegroundNotification(): Notification {
+        val openIntent = Intent(this, MainActivity::class.java)
+        val pi = PendingIntent.getActivity(
+            this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, channelId)
+            .setSmallIcon(R.drawable.ic_note)
+            .setContentTitle("Notetify overlay active")
+            .setContentText("Tap bubble to save clipboard")
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(channelId, "Overlay", NotificationManager.IMPORTANCE_MIN)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(channel)
+        }
+    }
+
+    private fun mutableFlag(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+    
+    fun updateClipboardListener() {
+        CoroutineScope(Dispatchers.IO).launch {
+            val autoSaveEnabled = isAutoSaveEnabled()
+            withContext(Dispatchers.Main) {
+                if (autoSaveEnabled) {
+                    clipboardManager.addPrimaryClipChangedListener(clipboardListener)
+                } else {
+                    clipboardManager.removePrimaryClipChangedListener(clipboardListener)
+                }
+            }
+        }
+    }
+    
+    private suspend fun isAutoSaveEnabled(): Boolean {
+        return settingsRepository.autoSaveEnabled.first()
+    }
+}
+
+// Simple draggable touch listener for the overlay bubble
+class DraggableTouchListener(
+    private val params: WindowManager.LayoutParams,
+    private val windowManager: WindowManager
+) : View.OnTouchListener {
+    private var initialX = 0
+    private var initialY = 0
+    private var initialTouchX = 0f
+    private var initialTouchY = 0f
+    private var isClick = false
+    private val CLICK_THRESHOLD = 10
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouch(v: View, event: MotionEvent): Boolean {
+        when (event.action) {
+            MotionEvent.ACTION_DOWN -> {
+                isClick = true
+                initialX = params.x
+                initialY = params.y
+                initialTouchX = event.rawX
+                initialTouchY = event.rawY
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val deltaX = (event.rawX - initialTouchX).toInt()
+                val deltaY = (event.rawY - initialTouchY).toInt()
+                
+                if (Math.abs(deltaX) > CLICK_THRESHOLD || Math.abs(deltaY) > CLICK_THRESHOLD) {
+                    isClick = false
+                }
+                
+                params.x = initialX + deltaX
+                params.y = initialY + deltaY
+                try {
+                    windowManager.updateViewLayout(v, params)
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (isClick) {
+                    v.performClick()
+                }
+                return true
+            }
+        }
+        return false
     }
 }

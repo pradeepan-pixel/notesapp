@@ -32,14 +32,16 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.example.notetify.data.NoteDatabase
-import com.example.notetify.repository.NoteRepository
+import com.example.notetify.data.database.NoteDatabase
+import com.example.notetify.data.repository.NoteRepository
 import com.example.notetify.ui.screens.NotesScreen
 import com.example.notetify.ui.screens.ArchivedNotesScreen
 import com.example.notetify.ui.screens.SettingsScreen
 import com.example.notetify.ui.theme.NotetifyTheme
 import com.example.notetify.viewmodel.NoteViewModel
+import dagger.hilt.android.AndroidEntryPoint
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -64,10 +66,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             NotetifyTheme {
-                val database = NoteDatabase.getDatabase(this)
-                val repository = NoteRepository(database.noteDao())
-                val viewModel: NoteViewModel = viewModel { NoteViewModel(repository) }
-                
+                val viewModel: NoteViewModel = viewModel()
                 NotetifyApp(viewModel = viewModel)
             }
         }
@@ -96,15 +95,20 @@ fun NotetifyApp(viewModel: NoteViewModel) {
                                 Toast.makeText(context, "Please grant 'Display over other apps' permission, then tap again.", Toast.LENGTH_LONG).show()
                                 return@IconButton
                             }
-                            // Try to disable battery optimizations for persistent overlay
+                            
+                            // Request battery optimization exemption directly
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                                 val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
                                 if (!pm.isIgnoringBatteryOptimizations(context.packageName)) {
-                                    val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
                                     context.startActivity(intent)
-                                    Toast.makeText(context, "Consider whitelisting Notetify from battery optimizations for reliable overlay.", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, "Please allow battery optimization exemption for reliable overlay.", Toast.LENGTH_LONG).show()
+                                    return@IconButton
                                 }
                             }
+                            
                             try {
                                 val intent = Intent(context, OverlayService::class.java)
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -114,7 +118,7 @@ fun NotetifyApp(viewModel: NoteViewModel) {
                                 }
                                 Toast.makeText(context, "Overlay activated!", Toast.LENGTH_SHORT).show()
                             } catch (e: SecurityException) {
-                                Toast.makeText(context, "Overlay permission denied. Please enable it in system settings.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, "Error starting overlay service. Please check permissions.", Toast.LENGTH_LONG).show()
                             }
                         }
                     ) {

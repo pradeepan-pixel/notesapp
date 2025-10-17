@@ -1,6 +1,6 @@
 package com.example.notetify.ai
 
-import com.example.notetify.data.AISuggestions
+import com.example.notetify.data.model.AiSuggestions
 
 /**
  * Lightweight text-analysis helpers that do **not** depend on ML-Kit.
@@ -8,12 +8,12 @@ import com.example.notetify.data.AISuggestions
  */
 class AIAnalysisService {
 
-    suspend fun analyzeText(content: String): AISuggestions {
+    suspend fun analyzeText(content: String): AiSuggestions {
         val suggestedTitle = generateTitle(content)
         val summary = generateSummary(content)
         val todoItems = extractTodoItems(content)
         val keywords = extractKeywords(content)
-        return AISuggestions(
+    return AiSuggestions(
             suggestedTitle = suggestedTitle,
             summary = summary,
             todoItems = todoItems,

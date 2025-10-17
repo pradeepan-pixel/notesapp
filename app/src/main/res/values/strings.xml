@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-
-<string name="app_name">Notetify</string>
-
-<string name="accessibility_service_description">
-        Detects selected text to create notes.
-    </string>
-
+    <string name="app_name">Notetify</string>
+    <string name="accessibility_service_description">Detects selected text to create notes.</string>
+    <string name="create_note">Create Note</string>
+    <string name="clipboard_settings">Clipboard Settings</string>
+    <string name="auto_save_clipboard_title">Auto-save Clipboard</string>
+    <string name="auto_save_clipboard_summary">Automatically create notes from copied text</string>
 </resources>

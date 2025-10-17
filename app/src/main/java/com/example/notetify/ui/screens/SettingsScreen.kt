@@ -3,30 +3,87 @@ package com.example.notetify.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material3.HorizontalDivider
+import android.os.Build.VERSION.SDK_INT
+import android.os.Build.VERSION_CODES
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.notetify.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val autoSaveEnabled by viewModel.getAutoSaveEnabled().collectAsState(initial = false)
+    
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+    ) { paddingValues ->
     var isDarkMode by remember { mutableStateOf(false) }
     var enableAI by remember { mutableStateOf(true) }
     var enableCloudSync by remember { mutableStateOf(false) }
     var enableNotifications by remember { mutableStateOf(true) }
+
+    // SAF export launcher
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val json = viewModel.getAllNotesJson()
+            context.contentResolver.openOutputStream(uri)?.use { os ->
+                os.write(json.toByteArray())
+            }
+            snackbarHostState.showSnackbar("Exported notes")
+        }
+    }
+
+    // SAF import launcher
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val json = context.contentResolver.openInputStream(uri)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+            val result = viewModel.importFromJson(json)
+            if (result.success) snackbarHostState.showSnackbar("Imported ${result.imported} notes")
+            else snackbarHostState.showSnackbar("Import failed: ${result.error}")
+        }
+    }
+
+    // Notification permission launcher (Android 13+)
+    val notificationPermissionLauncher = if (SDK_INT >= VERSION_CODES.TIRAMISU) {
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (granted) "Notifications allowed" else "Notifications denied"
+                )
+            }
+        }
+    } else null
     
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(paddingValues),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -54,7 +111,7 @@ fun SettingsScreen(
         }
         
         item {
-            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         }
         
         item {
@@ -63,6 +120,24 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(vertical = 8.dp)
+            )
+        }
+        
+        item {
+            SettingsItem(
+                title = "Auto Save",
+                subtitle = "Automatically save clipboard content",
+                icon = Icons.Default.Save,
+                trailing = {
+                    Switch(
+                        checked = autoSaveEnabled,
+                        onCheckedChange = { enabled ->
+                            scope.launch {
+                                viewModel.setAutoSaveEnabled(enabled)
+                            }
+                        }
+                    )
+                }
             )
         }
         
@@ -142,17 +217,23 @@ fun SettingsScreen(
                 subtitle = "Manage notification permission",
                 icon = Icons.Default.NotificationsActive,
                 onClick = {
-                    val intent = Intent().apply {
-                        action = Settings.ACTION_APP_NOTIFICATION_SETTINGS
-                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    if (SDK_INT >= VERSION_CODES.O) {
+                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                        }
+                        context.startActivity(intent)
+                    } else {
+                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                            data = Uri.parse("package:${context.packageName}")
+                        }
+                        context.startActivity(intent)
                     }
-                    context.startActivity(intent)
                 }
             )
         }
         
         item {
-            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         }
         
         item {
@@ -165,35 +246,62 @@ fun SettingsScreen(
         }
         
         item {
-            SettingsItem(
+                SettingsItem(
                 title = "Export Notes",
                 subtitle = "Export all notes to file",
                 icon = Icons.Default.FileDownload,
-                onClick = { /* Implement export */ }
+                onClick = { exportLauncher.launch("notetify_notes_${System.currentTimeMillis()}.json") }
             )
         }
         
         item {
-            SettingsItem(
+                SettingsItem(
                 title = "Import Notes",
                 subtitle = "Import notes from file",
                 icon = Icons.Default.FileUpload,
-                onClick = { /* Implement import */ }
+                onClick = { importLauncher.launch(arrayOf("application/json")) }
             )
         }
         
         item {
-            SettingsItem(
+                SettingsItem(
                 title = "Clear All Data",
                 subtitle = "Delete all notes and settings",
                 icon = Icons.Default.DeleteForever,
-                onClick = { /* Implement clear data */ },
+                onClick = {
+                    scope.launch {
+                        val backup = viewModel.clearAllWithBackup(context)
+                        if (!backup.success) {
+                            snackbarHostState.showSnackbar("Clear failed: ${backup.error}")
+                            return@launch
+                        }
+
+                        // Show snackbar with Undo action
+                        val result = snackbarHostState.showSnackbar(
+                            message = "All notes cleared",
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Long
+                        )
+
+                        if (result == SnackbarResult.ActionPerformed) {
+                            // User tapped Undo -> restore
+                            val restored = viewModel.restoreFromBackupFile(backup.backupPath ?: "")
+                            if (restored) snackbarHostState.showSnackbar("Restore complete")
+                            else snackbarHostState.showSnackbar("Restore failed")
+                        }
+                    }
+                },
                 textColor = MaterialTheme.colorScheme.error
             )
         }
-        
+
         item {
-            Divider(modifier = Modifier.padding(vertical = 8.dp))
+            // Add spacing at the end of the list
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        item {
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
         }
         
         item {
@@ -230,9 +338,12 @@ fun SettingsScreen(
                 onClick = { /* Open Play Store */ }
             )
         }
-    }
-}
+    } // End of LazyColumn
+    Spacer(modifier = Modifier.height(16.dp))
+    } // End of Scaffold content
+} // End of SettingsScreen
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsItem(
     title: String,
@@ -244,7 +355,8 @@ fun SettingsItem(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        onClick = onClick ?: { }
+        onClick = onClick ?: {},
+        enabled = onClick != null
     ) {
         Row(
             modifier = Modifier

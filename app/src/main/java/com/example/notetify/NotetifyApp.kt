@@ -1,12 +1,10 @@
 package com.example.notetify
 
 import android.app.Application
-import com.example.notetify.data.NoteDatabase
+import dagger.hilt.android.HiltAndroidApp
 
-class NotetifyApplication : Application() {
-    
-    val database by lazy { NoteDatabase.getDatabase(this) }
-    
+@HiltAndroidApp
+class NotetifyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Initialize any global services here
