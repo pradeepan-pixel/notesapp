@@ -1,6 +1,8 @@
-# Notetify - Smart Note-Taking App
+# Notetify - Smart Note-Taking App (early prototype)
 
-Notetify is a comprehensive Android note-taking app that allows users to save copied text from any app using an always-accessible floating overlay button. The app features AI-powered analysis, voice notes, cloud sync, and much more.
+> **Early prototype (2025).** This repo is the first version of Notetify. The AI features here are simple rule-based helpers, not machine-learning models. The current version of Notetify is a separate, rewritten app.
+
+Notetify is a comprehensive Android note-taking app that allows users to save copied text from any app using an always-accessible floating overlay button. The prototype adds rule-based text helpers, voice notes and OCR.
 
 ## 🚀 Features
 
@@ -10,18 +12,17 @@ Notetify is a comprehensive Android note-taking app that allows users to save co
 - **Modern Material 3 UI**: Clean, responsive design with dark/light mode support
 - **Smooth Animations**: Lottie animations and smooth transitions throughout the app
 
-### AI-Powered Features
-- **Smart Title Suggestions**: AI analyzes content and suggests appropriate titles
+### Text Helpers (rule-based)
+- **Title Suggestions**: Suggests a title from the first words of the note
 - **Content Summarization**: Automatic summary generation for long notes
 - **Todo Detection**: Identifies and extracts task items from note content
-- **Sentiment Analysis**: Analyzes the emotional tone of notes
+- **Sentiment (basic)**: Simple keyword-count positive/negative tag
 - **Keyword Extraction**: Automatically generates relevant tags from content
-- **Language Detection**: Identifies the language of note content
 
 ### Advanced Features
 - **Voice Notes**: Record audio alongside text notes
 - **OCR Text Extraction**: Extract text from images and screenshots using ML Kit
-- **Cloud Sync**: Backup and sync notes across devices using Firebase
+- **Storage**: Local-only (an early Firebase sync was removed)
 - **Search & Filter**: Powerful search functionality with tag-based filtering
 - **Pin & Archive**: Organize notes with pinning and archiving capabilities
 - **Export/Import**: Backup notes to files and restore them
@@ -67,7 +68,7 @@ The app follows modern Android development best practices:
 - `AIAnalysisService.kt`: Text analysis and AI features
 - `OCRService.kt`: Image text extraction
 - `AudioRecordingService.kt`: Voice note recording
-- `CloudSyncService.kt`: Firebase cloud synchronization
+- `CloudSyncService.kt`: Stub left from the removed Firebase sync
 
 ### Key Features Implementation
 
@@ -81,7 +82,7 @@ The app follows modern Android development best practices:
 - Local text processing for privacy
 - Keyword extraction using NLP techniques
 - Todo item detection with regex patterns
-- Sentiment analysis based on word patterns
+- Basic sentiment tag by keyword count
 - Smart title generation from content
 
 #### Voice Notes
@@ -89,11 +90,9 @@ The app follows modern Android development best practices:
 - File management for audio storage
 - Playback controls in note interface
 
-#### Cloud Sync
-- Firebase Firestore for note storage
-- Anonymous authentication for privacy
-- Conflict resolution for sync operations
-- Offline-first architecture
+#### Storage
+- Notes are stored locally on the device
+- An early Firebase cloud sync was removed in favour of local-only storage
 
 ## 🔧 Setup Instructions
 
@@ -114,7 +113,7 @@ The app follows modern Android development best practices:
 - `POST_NOTIFICATIONS`: For service notifications
 - `RECORD_AUDIO`: For voice notes
 - `CAMERA`: For OCR from camera
-- `INTERNET`: For cloud sync
+- `INTERNET`: Declared in the manifest (left from the removed cloud sync)
 - `READ/WRITE_EXTERNAL_STORAGE`: For file operations
 
 ## 📋 Usage
@@ -130,7 +129,6 @@ The app follows modern Android development best practices:
 - **AI Suggestions**: Enable in note editor to get smart recommendations
 - **Voice Notes**: Tap microphone icon while editing notes
 - **OCR**: Use camera option to extract text from images
-- **Cloud Sync**: Enable in settings to backup notes
 - **Search**: Use search bar to find notes by content or tags
 
 ## �� UI/UX Features
@@ -144,10 +142,8 @@ The app follows modern Android development best practices:
 ## 🔒 Privacy & Security
 
 - **Local-First**: All data stored locally by default
-- **Optional Cloud Sync**: User controls cloud backup
-- **Anonymous Authentication**: No personal data required
 - **Clipboard Privacy**: Only accesses clipboard when user taps overlay
-- **Secure Storage**: Room database with encryption support
+- **Local Storage**: Room database on the device
 
 ## 🚀 Future Enhancements
 
